@@ -1,0 +1,141 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>HHX Azure Spend Dashboard</title>
+<script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.3/dist/chart.umd.min.js"></script>
+<style>
+  :root { --bg:#0e1117; --card:#171c26; --line:#2a3344; --txt:#dce3ee; --dim:#8899ad; --accent:#4da3ff; --good:#3ecf8e; --bad:#ff6b6b; --warn:#f5c542; }
+  * { box-sizing:border-box; }
+  body { margin:0; background:var(--bg); color:var(--txt); font-family:"Segoe UI",system-ui,sans-serif; padding:22px; }
+  header { display:flex; align-items:baseline; gap:14px; flex-wrap:wrap; margin-bottom:18px; }
+  h1 { margin:0; font-size:1.35rem; letter-spacing:.5px; }
+  #meta { color:var(--dim); font-size:.78rem; }
+  .cards { display:grid; grid-template-columns:repeat(auto-fit,minmax(190px,1fr)); gap:14px; margin-bottom:18px; }
+  .card { background:var(--card); border:1px solid var(--line); border-radius:12px; padding:14px 18px; }
+  .card .lbl { color:var(--dim); font-size:.78rem; text-transform:uppercase; letter-spacing:1px; }
+  .card .val { font-size:1.65rem; font-weight:650; margin-top:4px; }
+  .card .sub { font-size:.78rem; color:var(--dim); margin-top:2px; }
+  .delta-up { color:var(--bad); } .delta-down { color:var(--good); }
+  .grid { display:grid; grid-template-columns:repeat(auto-fit,minmax(340px,1fr)); gap:14px; }
+  .panel { background:var(--card); border:1px solid var(--line); border-radius:12px; padding:16px; }
+  .panel h2 { margin:0 0 10px; font-size:.95rem; color:var(--accent); }
+  .panel.wide { grid-column:1 / -1; }
+  canvas { max-height:260px; }
+  #advisor li { margin-bottom:10px; font-size:.85rem; line-height:1.45; }
+  #advisor .imp { font-size:.7rem; padding:1px 8px; border-radius:10px; margin-right:6px; }
+  .High { background:#512; color:#f99; } .Medium { background:#541; color:#fc6; } .Low { background:#135; color:#9cf; }
+  #advisor .res { color:var(--dim); font-size:.75rem; }
+  .empty { color:var(--dim); font-size:.85rem; }
+  #err { color:var(--bad); font-size:.78rem; margin-top:14px; white-space:pre-wrap; }
+  #loading { color:var(--dim); padding:40px; text-align:center; font-size:1rem; }
+</style>
+</head>
+<body>
+<header>
+  <h1>⚡ HHX Azure Spend Dashboard</h1>
+  <span id="meta">loading…</span>
+</header>
+<div id="loading">Crunching cost data from Azure Cost Management…</div>
+<div id="app" style="display:none">
+  <div class="cards">
+    <div class="card"><div class="lbl">Month to date</div><div class="val" id="cMtd">—</div><div class="sub" id="cCur"></div></div>
+    <div class="card"><div class="lbl">Forecast (end of month)</div><div class="val" id="cFc">—</div><div class="sub">MTD + Cost Management forecast</div></div>
+    <div class="card"><div class="lbl">Last month</div><div class="val" id="cLm">—</div><div class="sub">closed billing month</div></div>
+    <div class="card"><div class="lbl">Month over month</div><div class="val" id="cMom">—</div><div class="sub">forecast vs last month</div></div>
+  </div>
+  <div class="grid">
+    <div class="panel wide"><h2>Daily spend — last 30 days</h2><canvas id="chDaily"></canvas></div>
+    <div class="panel"><h2>Spend by service (30d)</h2><canvas id="chSvc"></canvas></div>
+    <div class="panel"><h2>Spend by resource group (30d)</h2><canvas id="chRg"></canvas></div>
+    <div class="panel"><h2>Budgets vs actual</h2><div id="budgets"><canvas id="chBud"></canvas><div id="budEmpty" class="empty" style="display:none">No budgets defined on this subscription — Microsoft best practice is to set one (Cost Management → Budgets).</div></div></div>
+    <div class="panel"><h2>💡 Advisor cost recommendations</h2><ul id="advisor"></ul><div id="advEmpty" class="empty" style="display:none">No cost recommendations — nothing to optimize right now. 🎉</div></div>
+  </div>
+  <div id="err"></div>
+</div>
+<script>
+const $ = id => document.getElementById(id);
+const PALETTE = ['#4da3ff','#3ecf8e','#f5c542','#ff6b6b','#b784f5','#5fd4d0','#f58f5f','#8aa6c9','#d46fb0','#9acd32'];
+Chart.defaults.color = '#8899ad';
+Chart.defaults.borderColor = '#2a3344';
+
+function money(v, cur) {
+  if (v == null || isNaN(v)) return '—';
+  return new Intl.NumberFormat('en-US', { style:'currency', currency: cur || 'USD', maximumFractionDigits: 2 }).format(v);
+}
+function fmtDate(d) { const s = String(d); return `${s.slice(4,6)}/${s.slice(6,8)}`; }
+
+async function load() {
+  const r = await fetch('/api/dashboard');
+  if (!r.ok) throw new Error('API ' + r.status);
+  const d = await r.json();
+  const cur = d.currency || 'USD';
+  $('loading').style.display = 'none';
+  $('app').style.display = '';
+  $('meta').textContent = `subscription ${d.subscription} · generated ${new Date(d.generatedAt).toLocaleString()} · cached 1h`;
+
+  $('cMtd').textContent = money(d.mtd, cur);
+  $('cCur').textContent = cur;
+  $('cFc').textContent = money(d.forecastEom, cur);
+  $('cLm').textContent = money(d.lastMonth, cur);
+  if (d.forecastEom != null && d.lastMonth) {
+    const pct = ((d.forecastEom - d.lastMonth) / d.lastMonth) * 100;
+    $('cMom').textContent = `${pct >= 0 ? '▲' : '▼'} ${Math.abs(pct).toFixed(1)}%`;
+    $('cMom').className = 'val ' + (pct >= 0 ? 'delta-up' : 'delta-down');
+  }
+
+  if (d.daily) new Chart($('chDaily'), {
+    type: 'line',
+    data: { labels: d.daily.map(x => fmtDate(x.date)), datasets: [{
+      label: `daily cost (${cur})`, data: d.daily.map(x => x.cost),
+      borderColor: '#4da3ff', backgroundColor: 'rgba(77,163,255,.14)', fill: true, tension: .3, pointRadius: 2,
+    }]},
+    options: { plugins: { legend: { display: false } }, scales: { y: { beginAtZero: true } } },
+  });
+
+  if (d.byService) {
+    const top = d.byService.slice(0, 9);
+    const rest = d.byService.slice(9).reduce((s, x) => s + x.cost, 0);
+    if (rest > 0) top.push({ name: 'other', cost: +rest.toFixed(2) });
+    new Chart($('chSvc'), {
+      type: 'doughnut',
+      data: { labels: top.map(x => x.name), datasets: [{ data: top.map(x => x.cost), backgroundColor: PALETTE, borderWidth: 0 }] },
+      options: { plugins: { legend: { position: 'right' } } },
+    });
+  }
+
+  if (d.byRg) {
+    const top = d.byRg.slice(0, 10);
+    new Chart($('chRg'), {
+      type: 'bar',
+      data: { labels: top.map(x => x.name), datasets: [{ data: top.map(x => x.cost), backgroundColor: '#3ecf8e', borderRadius: 4 }] },
+      options: { indexAxis: 'y', plugins: { legend: { display: false } } },
+    });
+  }
+
+  if (d.budgets && d.budgets.length) {
+    new Chart($('chBud'), {
+      type: 'bar',
+      data: { labels: d.budgets.map(b => `${b.name} (${b.timeGrain})`), datasets: [
+        { label: 'budget', data: d.budgets.map(b => b.amount), backgroundColor: '#2a3344', borderRadius: 4 },
+        { label: 'spent', data: d.budgets.map(b => b.spent), backgroundColor: d.budgets.map(b => (b.spent / b.amount) > .9 ? '#ff6b6b' : '#f5c542'), borderRadius: 4 },
+      ]},
+      options: { indexAxis: 'y' },
+    });
+  } else { $('chBud').style.display = 'none'; $('budEmpty').style.display = ''; }
+
+  if (d.advisor && d.advisor.length) {
+    $('advisor').innerHTML = d.advisor.map(a =>
+      `<li><span class="imp ${a.impact}">${a.impact}</span><b>${esc(a.problem || '')}</b><br/>${esc(a.solution || '')}` +
+      `${a.savings ? ` — est. savings ${money(+a.savings, cur)}/yr` : ''}<br/><span class="res">${esc(a.resource || '')}</span></li>`).join('');
+  } else { $('advEmpty').style.display = ''; }
+
+  const errs = Object.entries(d.errors || {});
+  if (errs.length) $('err').textContent = 'Partial data — some queries failed:\n' + errs.map(([k, v]) => `• ${k}: ${v}`).join('\n');
+}
+function esc(s) { const d = document.createElement('div'); d.textContent = String(s ?? ''); return d.innerHTML; }
+load().catch(e => { $('loading').textContent = 'Failed to load: ' + e.message; });
+</script>
+</body>
+</html>

@@ -1,0 +1,204 @@
+/* HHX Spend Dashboard server — Node built-ins only.
+ * Proxies Azure Cost Management / Advisor / Budgets APIs using the App Service
+ * managed identity (ARM audience). Responses cached in memory (TTL 1h) per
+ * Microsoft Cost Management API rate-limit guidance. */
+'use strict';
+const http = require('http');
+const https = require('https');
+const fs = require('fs');
+const path = require('path');
+
+const PORT = process.env.PORT || 8080;
+const SUB = process.env.AZURE_SUBSCRIPTION_ID || 'c27ccbbe-53a7-4b61-9441-b26f22f791ba';
+const CACHE_TTL_MS = 60 * 60 * 1000;
+const PUB = path.join(__dirname, 'public');
+const MIME = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.svg': 'image/svg+xml' };
+
+// ---------- managed identity token (ARM audience) ----------
+let tok = { v: null, exp: 0 };
+function getToken() {
+  return new Promise((resolve, reject) => {
+    if (tok.v && Date.now() < tok.exp - 120000) return resolve(tok.v);
+    const ep = process.env.IDENTITY_ENDPOINT, hd = process.env.IDENTITY_HEADER;
+    if (!ep || !hd) return reject(new Error('no-managed-identity'));
+    const u = new URL(ep);
+    u.searchParams.set('api-version', '2019-08-01');
+    u.searchParams.set('resource', 'https://management.azure.com/');
+    (u.protocol === 'https:' ? https : http).get(u, { headers: { 'X-IDENTITY-HEADER': hd } }, res => {
+      let b = '';
+      res.on('data', c => (b += c));
+      res.on('end', () => {
+        try {
+          const j = JSON.parse(b);
+          if (!j.access_token) return reject(new Error('token: ' + b.slice(0, 160)));
+          tok = { v: j.access_token, exp: Number(j.expires_on) * 1000 };
+          resolve(j.access_token);
+        } catch (e) { reject(e); }
+      });
+    }).on('error', reject);
+  });
+}
+
+function arm(method, pathq, body) {
+  return getToken().then(token => new Promise((resolve, reject) => {
+    const payload = body ? JSON.stringify(body) : null;
+    const req = https.request({
+      host: 'management.azure.com', method, path: pathq,
+      headers: {
+        Authorization: `Bearer ${token}`,
+        ...(payload ? { 'Content-Type': 'application/json', 'Content-Length': Buffer.byteLength(payload) } : {}),
+      },
+    }, res => {
+      let b = '';
+      res.on('data', c => (b += c));
+      res.on('end', () => {
+        if (res.statusCode >= 200 && res.statusCode < 300) resolve(b ? JSON.parse(b) : null);
+        else reject(new Error(`arm ${res.statusCode} ${pathq.split('?')[0]}: ${b.slice(0, 240)}`));
+      });
+    });
+    req.on('error', reject);
+    if (payload) req.write(payload);
+    req.end();
+  }));
+}
+
+// ---------- cost queries ----------
+const CM = `/subscriptions/${SUB}/providers/Microsoft.CostManagement`;
+const AGG = { totalCost: { name: 'Cost', function: 'Sum' } };
+const iso = d => d.toISOString().slice(0, 10);
+
+function costQuery(dataset, timeframe, timePeriod) {
+  const body = { type: 'ActualCost', timeframe, dataset };
+  if (timePeriod) body.timePeriod = timePeriod;
+  return armRetry('POST', `${CM}/query?api-version=2023-11-01`, body);
+}
+// Cost Management throttles aggressively: retry 429s with backoff
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+async function armRetry(method, pathq, body) {
+  for (let attempt = 0; ; attempt++) {
+    try { return await arm(method, pathq, body); }
+    catch (e) {
+      if (!/arm 429/.test(e.message) || attempt >= 4) throw e;
+      await sleep(15000 * (attempt + 1));
+    }
+  }
+}
+function rowsOf(j) {
+  const cols = (j.properties.columns || []).map(c => c.name);
+  return (j.properties.rows || []).map(r => Object.fromEntries(r.map((v, i) => [cols[i], v])));
+}
+
+async function buildDashboard() {
+  const now = new Date();
+  const from30 = new Date(now); from30.setDate(now.getDate() - 29);
+  const eom = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() + 1, 0));
+  const win30 = { from: iso(from30), to: iso(now) };
+  const out = { subscription: SUB, generatedAt: now.toISOString(), currency: null, errors: {} };
+
+  const tasks = {
+    daily: async () => {
+      const j = await costQuery({ granularity: 'Daily', aggregation: AGG }, 'Custom', win30);
+      out.daily = rowsOf(j).map(r => ({ date: String(r.UsageDate), cost: +(+r.Cost).toFixed(2) }));
+      out.currency = out.currency || (rowsOf(j)[0] || {}).Currency || null;
+    },
+    byService: async () => {
+      const j = await costQuery({ granularity: 'None', aggregation: AGG, grouping: [{ type: 'Dimension', name: 'ServiceName' }] }, 'Custom', win30);
+      out.byService = rowsOf(j).map(r => ({ name: r.ServiceName || '(unknown)', cost: +(+r.Cost).toFixed(2) })).sort((a, b) => b.cost - a.cost);
+    },
+    byRg: async () => {
+      const j = await costQuery({ granularity: 'None', aggregation: AGG, grouping: [{ type: 'Dimension', name: 'ResourceGroup' }] }, 'Custom', win30);
+      out.byRg = rowsOf(j).map(r => ({ name: r.ResourceGroup || '(none)', cost: +(+r.Cost).toFixed(2) })).sort((a, b) => b.cost - a.cost);
+    },
+    mtd: async () => {
+      const j = await costQuery({ granularity: 'None', aggregation: AGG }, 'MonthToDate');
+      out.mtd = +((rowsOf(j)[0] || {}).Cost || 0).toFixed(2);
+    },
+    lastMonth: async () => {
+      // EA offers reject timeframe 'TheLastMonth' — use an explicit range
+      const first = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() - 1, 1));
+      const last = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), 0));
+      const j = await costQuery({ granularity: 'None', aggregation: AGG }, 'Custom', { from: iso(first), to: iso(last) });
+      out.lastMonth = +((rowsOf(j)[0] || {}).Cost || 0).toFixed(2);
+    },
+    forecast: async () => {
+      const j = await armRetry('POST', `${CM}/forecast?api-version=2023-11-01`, {
+        type: 'ActualCost', timeframe: 'Custom',
+        timePeriod: { from: iso(now), to: iso(eom) },
+        dataset: { granularity: 'Daily', aggregation: AGG },
+        includeActualCost: false, includeFreshPartialCost: false,
+      });
+      out.forecastRemaining = +rowsOf(j).reduce((s, r) => s + (+r.Cost || 0), 0).toFixed(2);
+    },
+    budgets: async () => {
+      const j = await arm('GET', `/subscriptions/${SUB}/providers/Microsoft.Consumption/budgets?api-version=2023-05-01`);
+      out.budgets = (j.value || []).map(b => ({
+        name: b.name, amount: b.properties.amount, timeGrain: b.properties.timeGrain,
+        spent: b.properties.currentSpend ? +(+b.properties.currentSpend.amount).toFixed(2) : null,
+      }));
+    },
+    advisor: async () => {
+      const j = await arm('GET', `/subscriptions/${SUB}/providers/Microsoft.Advisor/recommendations?api-version=2023-01-01&$filter=${encodeURIComponent("Category eq 'Cost'")}`);
+      out.advisor = (j.value || []).slice(0, 10).map(r => ({
+        problem: r.properties.shortDescription && r.properties.shortDescription.problem,
+        solution: r.properties.shortDescription && r.properties.shortDescription.solution,
+        impact: r.properties.impact,
+        resource: r.properties.impactedValue,
+        savings: r.properties.extendedProperties && (r.properties.extendedProperties.annualSavingsAmount || r.properties.extendedProperties.savingsAmount) || null,
+      }));
+    },
+  };
+
+  // run sequentially with spacing — parallel bursts trip Cost Management rate limits
+  for (const [k, fn] of Object.entries(tasks)) {
+    try { await fn(); } catch (e) { out.errors[k] = e.message; }
+    await sleep(1500);
+  }
+  if (typeof out.mtd === 'number' && typeof out.forecastRemaining === 'number') {
+    out.forecastEom = +(out.mtd + out.forecastRemaining).toFixed(2);
+  }
+  return out;
+}
+
+// ---------- cache ----------
+let cache = { at: 0, data: null, building: null };
+async function dashboard() {
+  if (cache.data && Date.now() - cache.at < CACHE_TTL_MS) return cache.data;
+  if (!cache.building) {
+    cache.building = buildDashboard()
+      .then(d => {
+        // cache partial results briefly so a retry can heal them; full results for the TTL
+        const ttl = Object.keys(d.errors).length ? 2 * 60 * 1000 : CACHE_TTL_MS;
+        cache = { at: Date.now() - (CACHE_TTL_MS - ttl), data: d, building: null };
+        return d;
+      })
+      .catch(e => { cache.building = null; throw e; });
+  }
+  return cache.building;
+}
+
+// ---------- http ----------
+const server = http.createServer(async (req, res) => {
+  const url = new URL(req.url, 'http://x');
+  try {
+    if (url.pathname === '/api/dashboard') {
+      const d = await dashboard();
+      res.writeHead(200, { 'Content-Type': 'application/json', 'Cache-Control': 'public, max-age=300' });
+      return res.end(JSON.stringify(d));
+    }
+    let p = path.normalize(url.pathname).replace(/^(\.\.[/\\])+/, '');
+    if (p === '/' || p === '\\') p = '/index.html';
+    const file = path.join(PUB, p);
+    if (!file.startsWith(PUB)) { res.writeHead(403); return res.end(); }
+    fs.readFile(file, (err, data) => {
+      if (err) { res.writeHead(404); return res.end('not found'); }
+      res.writeHead(200, { 'Content-Type': MIME[path.extname(file)] || 'application/octet-stream' });
+      res.end(data);
+    });
+  } catch (e) {
+    console.error(e);
+    res.writeHead(500, { 'Content-Type': 'application/json' });
+    res.end(JSON.stringify({ error: e.message }));
+  }
+});
+
+server.listen(PORT, () => console.log(`Spend dashboard on :${PORT} (sub ${SUB})`));
