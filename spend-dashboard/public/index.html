@@ -30,6 +30,11 @@
   #advisor .res, #anomalies .res, #orphans .res { color:var(--dim); font-size:.75rem; }
   .empty { color:var(--dim); font-size:.85rem; }
   #err { color:var(--bad); font-size:.78rem; margin-top:14px; white-space:pre-wrap; }
+  table { width:100%; border-collapse:collapse; font-size:.84rem; }
+  th { text-align:left; color:var(--dim); font-weight:600; font-size:.72rem; text-transform:uppercase; letter-spacing:.5px; padding:6px 8px; border-bottom:1px solid var(--line); }
+  td { padding:6px 8px; border-bottom:1px solid var(--line); }
+  td.cost { text-align:right; font-weight:600; color:var(--gold); white-space:nowrap; }
+  td .res { color:var(--dim); font-size:.74rem; }
   #loading { color:var(--dim); padding:40px; text-align:center; font-size:1rem; }
 </style>
 </head>
@@ -50,6 +55,10 @@
   <div class="grid">
     <div class="panel wide"><h2>📏 FinOps KPIs</h2><div class="cards" style="margin:0" id="kpis"></div></div>
     <div class="panel wide"><h2>Daily spend — last 30 days</h2><canvas id="chDaily"></canvas></div>
+    <div class="panel wide"><h2>💎 Top 10 most expensive resources (30d)</h2>
+      <table id="topRes"><thead><tr><th>Resource</th><th>Type</th><th>Resource group</th><th style="text-align:right">Cost</th></tr></thead><tbody></tbody></table>
+      <div id="topResEmpty" class="empty" style="display:none">No resource-level costs found.</div>
+    </div>
     <div class="panel"><h2>Spend by service (30d)</h2><canvas id="chSvc"></canvas></div>
     <div class="panel"><h2>Spend by resource group (30d)</h2><canvas id="chRg"></canvas></div>
     <div class="panel"><h2>Budgets vs actual</h2><div id="budgets"><canvas id="chBud"></canvas><div id="budEmpty" class="empty" style="display:none">No budgets defined on this subscription — Microsoft best practice is to set one (Cost Management → Budgets).</div></div></div>
@@ -128,6 +137,11 @@ async function load() {
     }]},
     options: { plugins: { legend: { display: false } }, scales: { y: { beginAtZero: true } } },
   });
+
+  if (d.topResources && d.topResources.length) {
+    document.querySelector('#topRes tbody').innerHTML = d.topResources.map(r =>
+      `<tr><td><b>${esc(r.name)}</b></td><td><span class="res">${esc(r.type)}</span></td><td><span class="res">${esc(r.rg)}</span></td><td class="cost">${money(r.cost, cur)}</td></tr>`).join('');
+  } else { $('topRes').style.display = 'none'; $('topResEmpty').style.display = ''; }
 
   if (d.byService) {
     const top = d.byService.slice(0, 9);

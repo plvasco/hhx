@@ -113,6 +113,23 @@ async function buildDashboard(sub) {
       const j = await costQuery(sub, { granularity: 'None', aggregation: AGG, grouping: [{ type: 'Dimension', name: 'ResourceGroup' }] }, 'Custom', win30);
       out.byRg = rowsOf(j).map(r => ({ name: r.ResourceGroup || '(none)', cost: +(+r.Cost).toFixed(2) })).sort((a, b) => b.cost - a.cost);
     },
+    // resource-level drill-down: which exact resources cost the most
+    topResources: async () => {
+      const j = await costQuery(sub, { granularity: 'None', aggregation: AGG, grouping: [{ type: 'Dimension', name: 'ResourceId' }] }, 'Custom', win30);
+      out.topResources = rowsOf(j)
+        .map(r => {
+          const id = String(r.ResourceId || '');
+          const parts = id.split('/');
+          return {
+            name: parts[parts.length - 1] || '(unattributed)',
+            type: parts.length > 7 ? parts.slice(6, parts.length - 1).join('/').replace(/^microsoft\./i, '') : '',
+            rg: (id.match(/resourcegroups\/([^/]+)/i) || [])[1] || '',
+            cost: +(+r.Cost).toFixed(2),
+          };
+        })
+        .sort((a, b) => b.cost - a.cost)
+        .slice(0, 10);
+    },
     mtd: async () => {
       const j = await costQuery(sub, { granularity: 'None', aggregation: AGG }, 'MonthToDate');
       out.mtd = +((rowsOf(j)[0] || {}).Cost || 0).toFixed(2);
