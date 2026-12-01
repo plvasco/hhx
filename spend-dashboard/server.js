@@ -9,7 +9,11 @@ const fs = require('fs');
 const path = require('path');
 
 const PORT = process.env.PORT || 8080;
-const SUB = process.env.AZURE_SUBSCRIPTION_ID || 'c27ccbbe-53a7-4b61-9441-b26f22f791ba';
+// Allowlisted subscriptions selectable from the UI dropdown
+const SUBS = [
+  { id: 'c27ccbbe-53a7-4b61-9441-b26f22f791ba', name: 'HHX Azure EA' },
+  { id: '93ab1373-7e81-40e4-8112-2fb80693cfff', name: 'HHX Azure Subscription' },
+];
 const CACHE_TTL_MS = 60 * 60 * 1000;
 const PUB = path.join(__dirname, 'public');
 const MIME = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.svg': 'image/svg+xml' };
@@ -63,14 +67,13 @@ function arm(method, pathq, body) {
 }
 
 // ---------- cost queries ----------
-const CM = `/subscriptions/${SUB}/providers/Microsoft.CostManagement`;
 const AGG = { totalCost: { name: 'Cost', function: 'Sum' } };
 const iso = d => d.toISOString().slice(0, 10);
 
-function costQuery(dataset, timeframe, timePeriod) {
+function costQuery(sub, dataset, timeframe, timePeriod) {
   const body = { type: 'ActualCost', timeframe, dataset };
   if (timePeriod) body.timePeriod = timePeriod;
-  return armRetry('POST', `${CM}/query?api-version=2023-11-01`, body);
+  return armRetry('POST', `/subscriptions/${sub}/providers/Microsoft.CostManagement/query?api-version=2023-11-01`, body);
 }
 // Cost Management throttles aggressively: retry 429s with backoff
 const sleep = ms => new Promise(r => setTimeout(r, ms));
@@ -88,40 +91,40 @@ function rowsOf(j) {
   return (j.properties.rows || []).map(r => Object.fromEntries(r.map((v, i) => [cols[i], v])));
 }
 
-async function buildDashboard() {
+async function buildDashboard(sub) {
   const now = new Date();
   const from30 = new Date(now); from30.setDate(now.getDate() - 29);
   const eom = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() + 1, 0));
   const win30 = { from: iso(from30), to: iso(now) };
-  const out = { subscription: SUB, generatedAt: now.toISOString(), currency: null, errors: {} };
+  const out = { subscription: sub, generatedAt: now.toISOString(), currency: null, errors: {} };
 
   const tasks = {
     daily: async () => {
-      const j = await costQuery({ granularity: 'Daily', aggregation: AGG }, 'Custom', win30);
+      const j = await costQuery(sub, { granularity: 'Daily', aggregation: AGG }, 'Custom', win30);
       out.daily = rowsOf(j).map(r => ({ date: String(r.UsageDate), cost: +(+r.Cost).toFixed(2) }));
       out.currency = out.currency || (rowsOf(j)[0] || {}).Currency || null;
     },
     byService: async () => {
-      const j = await costQuery({ granularity: 'None', aggregation: AGG, grouping: [{ type: 'Dimension', name: 'ServiceName' }] }, 'Custom', win30);
+      const j = await costQuery(sub, { granularity: 'None', aggregation: AGG, grouping: [{ type: 'Dimension', name: 'ServiceName' }] }, 'Custom', win30);
       out.byService = rowsOf(j).map(r => ({ name: r.ServiceName || '(unknown)', cost: +(+r.Cost).toFixed(2) })).sort((a, b) => b.cost - a.cost);
     },
     byRg: async () => {
-      const j = await costQuery({ granularity: 'None', aggregation: AGG, grouping: [{ type: 'Dimension', name: 'ResourceGroup' }] }, 'Custom', win30);
+      const j = await costQuery(sub, { granularity: 'None', aggregation: AGG, grouping: [{ type: 'Dimension', name: 'ResourceGroup' }] }, 'Custom', win30);
       out.byRg = rowsOf(j).map(r => ({ name: r.ResourceGroup || '(none)', cost: +(+r.Cost).toFixed(2) })).sort((a, b) => b.cost - a.cost);
     },
     mtd: async () => {
-      const j = await costQuery({ granularity: 'None', aggregation: AGG }, 'MonthToDate');
+      const j = await costQuery(sub, { granularity: 'None', aggregation: AGG }, 'MonthToDate');
       out.mtd = +((rowsOf(j)[0] || {}).Cost || 0).toFixed(2);
     },
     lastMonth: async () => {
       // EA offers reject timeframe 'TheLastMonth' — use an explicit range
       const first = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() - 1, 1));
       const last = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), 0));
-      const j = await costQuery({ granularity: 'None', aggregation: AGG }, 'Custom', { from: iso(first), to: iso(last) });
+      const j = await costQuery(sub, { granularity: 'None', aggregation: AGG }, 'Custom', { from: iso(first), to: iso(last) });
       out.lastMonth = +((rowsOf(j)[0] || {}).Cost || 0).toFixed(2);
     },
     forecast: async () => {
-      const j = await armRetry('POST', `${CM}/forecast?api-version=2023-11-01`, {
+      const j = await armRetry('POST', `/subscriptions/${sub}/providers/Microsoft.CostManagement/forecast?api-version=2023-11-01`, {
         type: 'ActualCost', timeframe: 'Custom',
         timePeriod: { from: iso(now), to: iso(eom) },
         dataset: { granularity: 'Daily', aggregation: AGG },
@@ -130,14 +133,14 @@ async function buildDashboard() {
       out.forecastRemaining = +rowsOf(j).reduce((s, r) => s + (+r.Cost || 0), 0).toFixed(2);
     },
     budgets: async () => {
-      const j = await arm('GET', `/subscriptions/${SUB}/providers/Microsoft.Consumption/budgets?api-version=2023-05-01`);
+      const j = await arm('GET', `/subscriptions/${sub}/providers/Microsoft.Consumption/budgets?api-version=2023-05-01`);
       out.budgets = (j.value || []).map(b => ({
         name: b.name, amount: b.properties.amount, timeGrain: b.properties.timeGrain,
         spent: b.properties.currentSpend ? +(+b.properties.currentSpend.amount).toFixed(2) : null,
       }));
     },
     advisor: async () => {
-      const j = await arm('GET', `/subscriptions/${SUB}/providers/Microsoft.Advisor/recommendations?api-version=2023-01-01&$filter=${encodeURIComponent("Category eq 'Cost'")}`);
+      const j = await arm('GET', `/subscriptions/${sub}/providers/Microsoft.Advisor/recommendations?api-version=2023-01-01&$filter=${encodeURIComponent("Category eq 'Cost'")}`);
       out.advisor = (j.value || []).slice(0, 10).map(r => ({
         problem: r.properties.shortDescription && r.properties.shortDescription.problem,
         solution: r.properties.shortDescription && r.properties.shortDescription.solution,
@@ -155,7 +158,7 @@ async function buildDashboard() {
    or (type =~ 'microsoft.web/serverfarms' and toint(properties.numberOfSites) == 0)
 | project name, type, resourceGroup, location
 | limit 50`;
-      const j = await armRetry('POST', `/providers/Microsoft.ResourceGraph/resources?api-version=2022-10-01`, { subscriptions: [SUB], query: q });
+      const j = await armRetry('POST', `/providers/Microsoft.ResourceGraph/resources?api-version=2022-10-01`, { subscriptions: [sub], query: q });
       out.orphans = (j.data || []).map(r => ({ name: r.name, type: r.type.split('/').pop(), rg: r.resourceGroup }));
     },
     // FinOps KPI: tag coverage % — prerequisite for cost allocation/chargeback
@@ -163,7 +166,7 @@ async function buildDashboard() {
       const q = `resources
 | extend isTagged = iif(isnotnull(tags) and tostring(tags) !in ('{}', ''), 1, 0)
 | summarize total = count(), tagged = sum(isTagged)`;
-      const j = await armRetry('POST', `/providers/Microsoft.ResourceGraph/resources?api-version=2022-10-01`, { subscriptions: [SUB], query: q });
+      const j = await armRetry('POST', `/providers/Microsoft.ResourceGraph/resources?api-version=2022-10-01`, { subscriptions: [sub], query: q });
       const r = (j.data || [])[0] || { total: 0, tagged: 0 };
       out.tagCoverage = { total: r.total, tagged: r.tagged, pct: r.total ? +((r.tagged / r.total) * 100).toFixed(1) : null };
     },
@@ -189,29 +192,38 @@ async function buildDashboard() {
   return out;
 }
 
-// ---------- cache ----------
-let cache = { at: 0, data: null, building: null };
-async function dashboard() {
-  if (cache.data && Date.now() - cache.at < CACHE_TTL_MS) return cache.data;
-  if (!cache.building) {
-    cache.building = buildDashboard()
+// ---------- cache (per subscription) ----------
+const caches = new Map(); // subId -> { at, data, building }
+async function dashboard(sub) {
+  let c = caches.get(sub);
+  if (!c) { c = { at: 0, data: null, building: null }; caches.set(sub, c); }
+  if (c.data && Date.now() - c.at < CACHE_TTL_MS) return c.data;
+  if (!c.building) {
+    c.building = buildDashboard(sub)
       .then(d => {
         // cache partial results briefly so a retry can heal them; full results for the TTL
         const ttl = Object.keys(d.errors).length ? 2 * 60 * 1000 : CACHE_TTL_MS;
-        cache = { at: Date.now() - (CACHE_TTL_MS - ttl), data: d, building: null };
+        caches.set(sub, { at: Date.now() - (CACHE_TTL_MS - ttl), data: d, building: null });
         return d;
       })
-      .catch(e => { cache.building = null; throw e; });
+      .catch(e => { c.building = null; throw e; });
   }
-  return cache.building;
+  return c.building;
 }
 
 // ---------- http ----------
 const server = http.createServer(async (req, res) => {
   const url = new URL(req.url, 'http://x');
   try {
+    if (url.pathname === '/api/subscriptions') {
+      res.writeHead(200, { 'Content-Type': 'application/json', 'Cache-Control': 'public, max-age=3600' });
+      return res.end(JSON.stringify(SUBS));
+    }
     if (url.pathname === '/api/dashboard') {
-      const d = await dashboard();
+      const reqSub = url.searchParams.get('sub') || SUBS[0].id;
+      const entry = SUBS.find(s => s.id === reqSub);
+      if (!entry) { res.writeHead(400, { 'Content-Type': 'application/json' }); return res.end(JSON.stringify({ error: 'unknown subscription' })); }
+      const d = await dashboard(entry.id);
       res.writeHead(200, { 'Content-Type': 'application/json', 'Cache-Control': 'public, max-age=300' });
       return res.end(JSON.stringify(d));
     }
@@ -231,4 +243,4 @@ const server = http.createServer(async (req, res) => {
   }
 });
 
-server.listen(PORT, () => console.log(`Spend dashboard on :${PORT} (sub ${SUB})`));
+server.listen(PORT, () => console.log(`Spend dashboard on :${PORT} (${SUBS.length} subscriptions)`));

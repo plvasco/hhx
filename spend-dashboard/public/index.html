@@ -12,6 +12,7 @@
   header { display:flex; align-items:baseline; gap:14px; flex-wrap:wrap; margin-bottom:18px; }
   h1 { margin:0; font-size:1.35rem; letter-spacing:.5px; }
   #meta { color:var(--dim); font-size:.78rem; }
+  #subSel { background:var(--card); color:var(--txt); border:1px solid var(--line); border-radius:8px; padding:6px 10px; font-size:.85rem; }
   .cards { display:grid; grid-template-columns:repeat(auto-fit,minmax(190px,1fr)); gap:14px; margin-bottom:18px; }
   .card { background:var(--card); border:1px solid var(--line); border-radius:12px; padding:14px 18px; }
   .card .lbl { color:var(--dim); font-size:.78rem; text-transform:uppercase; letter-spacing:1px; }
@@ -35,6 +36,7 @@
 <body>
 <header>
   <h1>⚡ HHX Azure Spend Dashboard</h1>
+  <select id="subSel" title="Subscription"></select>
   <span id="meta">loading…</span>
 </header>
 <div id="loading">Crunching cost data from Azure Cost Management…</div>
@@ -70,13 +72,23 @@ function money(v, cur) {
 function fmtDate(d) { const s = String(d); return `${s.slice(4,6)}/${s.slice(6,8)}`; }
 
 async function load() {
-  const r = await fetch('/api/dashboard');
+  const params = new URLSearchParams(location.search);
+  const curSub = params.get('sub');
+
+  // subscription dropdown — switching reloads the page with ?sub=
+  const subs = await (await fetch('/api/subscriptions')).json();
+  const sel = $('subSel');
+  sel.innerHTML = subs.map(s => `<option value="${s.id}" ${s.id === curSub ? 'selected' : ''}>${esc(s.name)}</option>`).join('');
+  sel.addEventListener('change', () => { location.href = '?sub=' + encodeURIComponent(sel.value); });
+
+  const r = await fetch('/api/dashboard' + (curSub ? '?sub=' + encodeURIComponent(curSub) : ''));
   if (!r.ok) throw new Error('API ' + r.status);
   const d = await r.json();
   const cur = d.currency || 'USD';
   $('loading').style.display = 'none';
   $('app').style.display = '';
-  $('meta').textContent = `subscription ${d.subscription} · generated ${new Date(d.generatedAt).toLocaleString()} · cached 1h`;
+  const subName = (subs.find(s => s.id === d.subscription) || {}).name || d.subscription;
+  $('meta').textContent = `${subName} · generated ${new Date(d.generatedAt).toLocaleString()} · cached 1h`;
 
   $('cMtd').textContent = money(d.mtd, cur);
   $('cCur').textContent = cur;
