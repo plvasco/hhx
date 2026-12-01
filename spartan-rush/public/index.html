@@ -1,0 +1,80 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no" />
+<title>Spartan Rush 🏃🔥</title>
+<style>
+  :root { --bg:#10151c; --panel:#1a2230; --accent:#e0392b; --gold:#f5c542; }
+  * { box-sizing: border-box; }
+  body {
+    margin:0; min-height:100vh; background:var(--bg); color:#eee;
+    font-family:"Segoe UI", system-ui, sans-serif;
+    display:flex; flex-direction:column; align-items:center; gap:14px; padding:16px;
+    touch-action:manipulation;
+  }
+  h1 { margin:4px 0 0; font-size:1.6rem; letter-spacing:2px; }
+  h1 .sub { font-size:.8rem; color:#9ab; letter-spacing:1px; display:block; font-weight:400; }
+  #wrap { display:flex; gap:14px; flex-wrap:wrap; justify-content:center; }
+  #gamebox { position:relative; }
+  canvas { background:#223044; border-radius:10px; display:block; max-width:100%; }
+  #hud {
+    display:flex; gap:18px; justify-content:center; margin-top:8px; font-size:.95rem;
+    background:var(--panel); border-radius:8px; padding:8px 16px;
+  }
+  #hud b { color:var(--gold); }
+  #board {
+    background:var(--panel); border-radius:10px; padding:14px 18px; min-width:230px; max-height:360px; overflow:auto;
+  }
+  #board h2 { margin:0 0 8px; font-size:1rem; color:var(--gold); }
+  #board ol { margin:0; padding-left:22px; font-size:.86rem; line-height:1.7; }
+  #board .src { font-size:.7rem; color:#89a; margin-top:8px; }
+  #overlay {
+    position:absolute; inset:0; background:rgba(10,14,20,.88); border-radius:10px;
+    display:flex; flex-direction:column; align-items:center; justify-content:center; gap:10px; text-align:center;
+  }
+  #overlay.hidden { display:none; }
+  #overlay h2 { margin:0; }
+  #overlay .stats { font-size:.95rem; color:#cde; }
+  #overlay input {
+    padding:8px 10px; border-radius:6px; border:1px solid #456; background:#0d1118; color:#fff; width:200px; text-align:center;
+  }
+  button {
+    padding:9px 22px; border:0; border-radius:8px; background:var(--accent); color:#fff;
+    font-size:1rem; cursor:pointer; font-weight:600;
+  }
+  button.alt { background:#33507a; }
+  #controls { font-size:.8rem; color:#9ab; }
+  #endbtn { position:absolute; top:8px; right:8px; padding:4px 12px; font-size:.75rem; background:#33507a; }
+  .badge { color:var(--gold); font-weight:700; }
+</style>
+</head>
+<body>
+  <h1>SPARTAN RUSH <span class="sub">Sprint &rarr; Super &rarr; Beast &mdash; AROO! 🛡️</span></h1>
+  <div id="wrap">
+    <div id="gamebox">
+      <canvas id="game" width="900" height="300"></canvas>
+      <button id="endbtn">End Race</button>
+      <div id="overlay">
+        <h2 id="ovTitle">SPARTAN RUSH</h2>
+        <div class="stats" id="ovStats">Jump the fire. Crawl the wire. Throw the spear.<br/>Miss an obstacle &rarr; burpees. 5 penalties = DNF.</div>
+        <input id="nameInput" maxlength="20" placeholder="Your name" />
+        <button id="startBtn">Start Race</button>
+      </div>
+      <div id="hud">
+        <span>Distance <b id="hDist">0 m</b></span>
+        <span>Tier <b id="hTier">Sprint</b></span>
+        <span>Burpees <b id="hBurp">0</b></span>
+        <span>Stamina <b id="hStam">100</b></span>
+      </div>
+      <div id="controls">⌨️ Space/&uarr; jump &amp; spear-throw · &darr; hold to crawl &nbsp;|&nbsp; 📱 tap top = jump · hold bottom = crawl</div>
+    </div>
+    <div id="board">
+      <h2>🏆 Global Leaderboard</h2>
+      <ol id="boardList"><li>loading…</li></ol>
+      <div class="src" id="boardSrc"></div>
+    </div>
+  </div>
+  <script src="game.js"></script>
+</body>
+</html>
