@@ -1,0 +1,129 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Our Family</title>
+<style>
+  :root{--line:#c9b79c}
+  *{box-sizing:border-box}
+  body{margin:0;font-family:Georgia,'Times New Roman',serif;color:#3b2f24;text-align:center;
+    background:radial-gradient(circle at top,#fff8ec,#f1e4cc 70%);min-height:100vh}
+  header{padding:36px 16px 8px}
+  header h1{margin:0;font-size:2.6rem;letter-spacing:.04em}
+  header .rule{width:120px;height:3px;margin:12px auto;background:linear-gradient(90deg,transparent,#b8893b,transparent)}
+  header p{margin:0;font-style:italic;color:#8a7358}
+  .scroll{overflow-x:auto;padding:24px 24px 56px}
+  .wrap{display:inline-flex;align-items:flex-start;position:relative;padding-left:110px}
+  .labels{position:absolute;left:0;top:0;width:100px}
+  .labels span{position:absolute;left:0;font:600 11px system-ui,sans-serif;letter-spacing:.12em;text-transform:uppercase;color:#a8926f;text-align:left}
+  .tree ul{display:flex;justify-content:center;padding-top:28px;margin:0;position:relative;list-style:none}
+  .tree li{position:relative;padding:28px 10px 0;text-align:center}
+  .tree li::before,.tree li::after{content:"";position:absolute;top:0;right:50%;width:50%;height:28px;border-top:2px solid var(--line)}
+  .tree li::after{right:auto;left:50%;border-left:2px solid var(--line)}
+  .tree li:only-child::before,.tree li:only-child::after{display:none}
+  .tree li:only-child{padding-top:0}
+  .tree li:first-child::before,.tree li:last-child::after{border:0}
+  .tree li:last-child::before{border-right:2px solid var(--line);border-radius:0 8px 0 0}
+  .tree li:first-child::after{border-radius:8px 0 0 0}
+  .tree ul ul::before{content:"";position:absolute;top:0;left:50%;border-left:2px solid var(--line);height:28px}
+  .tree>ul{padding-top:0}
+  .pair{display:inline-flex;gap:6px;align-items:center;justify-content:center}
+  .heart{color:#c0506b;font-size:18px}
+  .card{--c:#b8893b;display:inline-flex;flex-direction:column;align-items:center;min-width:120px;padding:14px 16px 12px;
+    border-radius:14px;background:#fffdf8;border:1px solid #e6d8bf;border-top:4px solid var(--c);
+    box-shadow:0 4px 12px rgba(90,60,20,.12);transition:transform .15s,box-shadow .15s}
+  .card:hover{transform:translateY(-3px);box-shadow:0 8px 18px rgba(90,60,20,.2)}
+  .avatar{width:56px;height:56px;border-radius:50%;display:grid;place-items:center;color:#fff;font-size:22px;font-weight:700;
+    background:var(--c);border:3px solid #fff;box-shadow:0 0 0 2px var(--c);margin-bottom:8px;overflow:hidden}
+  .avatar img{width:100%;height:100%;object-fit:cover}
+  .name{font-size:16px;font-weight:700}
+  .role{font:12px system-ui,sans-serif;color:#8a7358;margin-top:2px}
+  .nat{--c:#d9758f}.dom{--c:#3f8fb5}.jen{--c:#8d6bc4}.root{--c:#b8893b}.gav{--c:#5f9a6a}.alx{--c:#d08a3c}
+  .spouse{--c:#a8926f}
+  .grand{border-radius:50px 50px 14px 14px}
+  .born{font:11px system-ui,sans-serif;color:#a8926f;margin-top:2px}
+  .card{cursor:pointer}
+  #modal{position:fixed;inset:0;background:rgba(40,25,10,.5);display:none;place-items:center;z-index:9}
+  #modal.open{display:grid}
+  #modal .sheet{background:#fffdf8;max-width:380px;width:90%;padding:28px;border-radius:16px;border-top:6px solid var(--c);box-shadow:0 20px 50px rgba(0,0,0,.35);position:relative}
+  #modal h2{margin:0}
+  #modal .meta{font:13px system-ui,sans-serif;color:#8a7358;margin:4px 0 14px}
+  #modal p{line-height:1.6;margin:0;white-space:pre-line;text-align:left}
+  #modal button{position:absolute;top:10px;right:14px;border:0;background:none;font-size:24px;cursor:pointer;color:#8a7358}
+  @media print{body{background:#fff}.card{box-shadow:none}}
+</style>
+</head>
+<body>
+<header>
+  <h1>Our Family</h1>
+  <div class="rule"></div>
+  <p>Three generations, one tree</p>
+</header>
+<div class="scroll"><div class="wrap">
+<div class="labels" id="labels"></div>
+<div class="tree">
+<ul><li>
+  <div class="pair">
+    <div class="card root"><div class="avatar">P</div><div class="name">Pietto</div><div class="role">Father</div></div>
+    <span class="heart">♥</span>
+    <div class="card root"><div class="avatar">M</div><div class="name">Michele</div><div class="role">Mother</div></div>
+  </div>
+  <ul>
+    <li>
+      <div class="card nat"><div class="avatar">N</div><div class="name">Natasha</div><div class="role">Oldest daughter</div></div>
+      <ul><li><div class="card nat grand"><div class="avatar">N</div><div class="name">Nylah</div><div class="role">Granddaughter</div></div></li></ul>
+    </li>
+    <li>
+      <div class="pair">
+        <div class="card dom"><div class="avatar">D</div><div class="name">Dominic</div><div class="role">Son</div></div>
+        <span class="heart">♥</span>
+        <div class="card dom spouse"><div class="avatar">N</div><div class="name">Natalie</div><div class="role">Wife</div></div>
+      </div>
+      <ul><li><div class="card dom grand"><div class="avatar">E</div><div class="name">Ezikle</div><div class="role">Grandson</div></div></li></ul>
+    </li>
+    <li>
+      <div class="pair">
+        <div class="card jen"><div class="avatar">J</div><div class="name">Jennabella</div><div class="role">Youngest daughter</div></div>
+        <span class="heart">♥</span>
+        <div class="card jen spouse"><div class="avatar">K</div><div class="name">Kellen</div><div class="role">Husband</div></div>
+      </div>
+    </li>
+    <li><div class="card gav"><div class="avatar">G</div><div class="name">Gavin</div><div class="role">Child</div></div></li>
+    <li><div class="card alx"><div class="avatar">A</div><div class="name">Alexandre</div><div class="role">Child</div></div></li>
+  </ul>
+</li></ul>
+</div></div></div>
+<div id="modal"><div class="sheet"><button aria-label="Close">&times;</button><h2></h2><div class="meta"></div><p></p></div></div>
+<script>
+// Fill in born (year) and bio for each person; empty values show a placeholder
+const PEOPLE={
+  Pietto:{born:'1969',bio:'Born 01/11/1969 in Santa Monica, CA.\nColorado is the place he calls home.\nHigh school: Sugarland, TX.\nCollege: CTU.\nUSMC veteran, 1991–1999.'},
+  Michele:{born:'1969',bio:'Born 03/24/1969 in Brittany, France.\nHigh school: Cogles, Brittany, France.\nCollege: University of Rennes.\nCame to the US at age 22.'},
+  Natasha:{born:'1991',bio:'Born 08/08/1991 in Houston, TX.\nColorado is the place she calls home.\nHigh school: Woodland Park, CO.\nCollege: CSU.\n5th grade teacher with Denver Public Schools.'},
+  Dominic:{born:'1995',bio:'Born 07/04/1995 in San Marcos, TX.\nColorado is the place he calls home.\nHigh school: Humboldt, NE.\nCollege: Peru State.\nRuns an insurance brokerage.'},
+  Jennabella:{born:'2001',bio:'Born 09/23/2001 in Colorado Springs, CO.\nNebraska is the place she calls home.\nHigh school: Humboldt, NE.\nCollege: UNL.\nCurrently in a Physician Assistant program.'},
+  Natalie:{born:'',bio:''},Kellen:{born:'',bio:''},Gavin:{born:'2007',bio:'Born 09/23/2007 in Houston, TX.\nTexas is the place he calls home.\nHigh school: Carnegie Vanguard.\nFreshman at Texas A&M.'},Alexandre:{born:'2007',bio:'Born 09/23/2007 in Houston, TX.\nTexas is the place he calls home.\nHigh school: Carnegie Vanguard.\nFreshman at Purdue.'},
+  Nylah:{born:'2015',bio:'Born 05/04/2015 in Dallas, TX.\nColorado is the place she calls home.\nMiddle school: Denver Language School.'},Ezikle:{born:'2025',bio:'Born 11/23/2025 in Denver, CO.\nColorado is the place he calls home.'}
+};
+const modal=document.getElementById('modal'),sheet=modal.querySelector('.sheet');
+document.querySelectorAll('.card').forEach(c=>{
+  const n=c.querySelector('.name').textContent,p=PEOPLE[n]||{};
+  if(p.born){const b=document.createElement('div');b.className='born';b.textContent='Born '+p.born;c.appendChild(b)}
+  c.onclick=()=>{
+    sheet.style.setProperty('--c',getComputedStyle(c).getPropertyValue('--c'));
+    sheet.querySelector('h2').textContent=n;
+    sheet.querySelector('.meta').textContent=c.querySelector('.role').textContent+(p.born?' · Born '+p.born:'');
+    sheet.querySelector('p').textContent=p.bio||'Bio coming soon.';
+    modal.classList.add('open')};
+});
+modal.onclick=e=>{if(e.target===modal||e.target.tagName==='BUTTON')modal.classList.remove('open')};
+// Place generation labels at each row's vertical position
+const rows=[['Parents','.root'],['Children','.nat:not(.grand)'],['Grandchildren','.grand']];
+const wrap=document.querySelector('.wrap'),box=document.getElementById('labels');
+rows.forEach(([t,s])=>{const el=document.querySelector(s);if(!el)return;
+  const s2=document.createElement('span');s2.textContent=t;
+  s2.style.top=(el.getBoundingClientRect().top-wrap.getBoundingClientRect().top+el.offsetHeight/2-6)+'px';box.appendChild(s2)});
+</script>
+</body>
+</html>
