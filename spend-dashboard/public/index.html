@@ -90,9 +90,21 @@ async function load() {
   sel.innerHTML = subs.map(s => `<option value="${s.id}" ${s.id === curSub ? 'selected' : ''}>${esc(s.name)}</option>`).join('');
   sel.addEventListener('change', () => { location.href = '?sub=' + encodeURIComponent(sel.value); });
 
-  const r = await fetch('/api/dashboard' + (curSub ? '?sub=' + encodeURIComponent(curSub) : ''));
-  if (!r.ok) throw new Error('API ' + r.status);
-  const d = await r.json();
+  // the first build takes a few minutes (rate-limit-friendly sequential queries) — poll until ready
+  let waited = 0;
+  let d;
+  for (;;) {
+    let r;
+    try { r = await fetch('/api/dashboard' + (curSub ? '?sub=' + encodeURIComponent(curSub) : '')); }
+    catch { r = null; }
+    if (r && r.ok) {
+      d = await r.json();
+      if (!d.building) break;
+    } else if (r && r.status === 401) { throw new Error('API 401'); }
+    waited += 10;
+    $('loading').textContent = `Crunching cost data from Azure Cost Management… first load takes a few minutes (rate-limit friendly). ${waited}s elapsed`;
+    await new Promise(res => setTimeout(res, 10000));
+  }
   const cur = d.currency || 'USD';
   $('loading').style.display = 'none';
   $('app').style.display = '';

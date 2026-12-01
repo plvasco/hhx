@@ -210,13 +210,13 @@ async function buildDashboard(sub) {
   return out;
 }
 
-// ---------- cache (per subscription) ----------
+// ---------- cache (per subscription, non-blocking stale-while-revalidate) ----------
 const caches = new Map(); // subId -> { at, data, building }
-async function dashboard(sub) {
+function dashboard(sub) {
   let c = caches.get(sub);
   if (!c) { c = { at: 0, data: null, building: null }; caches.set(sub, c); }
-  if (c.data && Date.now() - c.at < CACHE_TTL_MS) return c.data;
-  if (!c.building) {
+  const fresh = c.data && Date.now() - c.at < CACHE_TTL_MS;
+  if (!fresh && !c.building) {
     c.building = buildDashboard(sub)
       .then(d => {
         // cache partial results briefly so a retry can heal them; full results for the TTL
@@ -224,9 +224,11 @@ async function dashboard(sub) {
         caches.set(sub, { at: Date.now() - (CACHE_TTL_MS - ttl), data: d, building: null });
         return d;
       })
-      .catch(e => { c.building = null; throw e; });
+      .catch(e => { console.error('build failed', sub, e.message); c.building = null; });
   }
-  return c.building;
+  // never block the HTTP response on a build: return stale data or a building marker
+  if (c.data) return { ready: true, data: c.data, refreshing: !fresh };
+  return { ready: false };
 }
 
 // ---------- basic auth (credentials from app settings, never in code) ----------
@@ -260,9 +262,13 @@ const server = http.createServer(async (req, res) => {
       const reqSub = url.searchParams.get('sub') || SUBS[0].id;
       const entry = SUBS.find(s => s.id === reqSub);
       if (!entry) { res.writeHead(400, { 'Content-Type': 'application/json' }); return res.end(JSON.stringify({ error: 'unknown subscription' })); }
-      const d = await dashboard(entry.id);
-      res.writeHead(200, { 'Content-Type': 'application/json', 'Cache-Control': 'public, max-age=300' });
-      return res.end(JSON.stringify(d));
+      const st = dashboard(entry.id);
+      if (!st.ready) {
+        res.writeHead(200, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' });
+        return res.end(JSON.stringify({ building: true }));
+      }
+      res.writeHead(200, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' });
+      return res.end(JSON.stringify(st.data));
     }
     let p = path.normalize(url.pathname).replace(/^(\.\.[/\\])+/, '');
     if (p === '/' || p === '\\') p = '/index.html';
