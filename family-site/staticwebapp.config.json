@@ -1,0 +1,9 @@
+{
+  "routes": [
+    { "route": "/*", "allowedRoles": ["authenticated"] }
+  ],
+  "responseOverrides": {
+    "401": { "statusCode": 302, "redirect": "/.auth/login/github?post_login_redirect_uri=.referrer" }
+  },
+  "navigationFallback": { "rewrite": "/index.html" }
+}
