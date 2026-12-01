@@ -23,10 +23,10 @@
   .panel h2 { margin:0 0 10px; font-size:.95rem; color:var(--accent); }
   .panel.wide { grid-column:1 / -1; }
   canvas { max-height:260px; }
-  #advisor li { margin-bottom:10px; font-size:.85rem; line-height:1.45; }
+  #advisor li, #anomalies li, #orphans li { margin-bottom:10px; font-size:.85rem; line-height:1.45; }
   #advisor .imp { font-size:.7rem; padding:1px 8px; border-radius:10px; margin-right:6px; }
   .High { background:#512; color:#f99; } .Medium { background:#541; color:#fc6; } .Low { background:#135; color:#9cf; }
-  #advisor .res { color:var(--dim); font-size:.75rem; }
+  #advisor .res, #anomalies .res, #orphans .res { color:var(--dim); font-size:.75rem; }
   .empty { color:var(--dim); font-size:.85rem; }
   #err { color:var(--bad); font-size:.78rem; margin-top:14px; white-space:pre-wrap; }
   #loading { color:var(--dim); padding:40px; text-align:center; font-size:1rem; }
@@ -51,6 +51,8 @@
     <div class="panel"><h2>Spend by resource group (30d)</h2><canvas id="chRg"></canvas></div>
     <div class="panel"><h2>Budgets vs actual</h2><div id="budgets"><canvas id="chBud"></canvas><div id="budEmpty" class="empty" style="display:none">No budgets defined on this subscription — Microsoft best practice is to set one (Cost Management → Budgets).</div></div></div>
     <div class="panel"><h2>💡 Advisor cost recommendations</h2><ul id="advisor"></ul><div id="advEmpty" class="empty" style="display:none">No cost recommendations — nothing to optimize right now. 🎉</div></div>
+    <div class="panel"><h2>🚨 Spend anomalies (30d)</h2><ul id="anomalies"></ul><div id="anoEmpty" class="empty" style="display:none">No anomalous daily spikes detected (&gt;2σ above the 30-day mean).</div></div>
+    <div class="panel"><h2>🧹 Orphaned resources — cut out waste</h2><ul id="orphans"></ul><div id="orpEmpty" class="empty" style="display:none">No orphaned disks, public IPs, NICs, or empty App Service plans found. 🎉</div></div>
   </div>
   <div id="err"></div>
 </div>
@@ -130,6 +132,16 @@ async function load() {
       `<li><span class="imp ${a.impact}">${a.impact}</span><b>${esc(a.problem || '')}</b><br/>${esc(a.solution || '')}` +
       `${a.savings ? ` — est. savings ${money(+a.savings, cur)}/yr` : ''}<br/><span class="res">${esc(a.resource || '')}</span></li>`).join('');
   } else { $('advEmpty').style.display = ''; }
+
+  if (d.anomalies && d.anomalies.length) {
+    $('anomalies').innerHTML = d.anomalies.map(a =>
+      `<li><b>${fmtDate(a.date)}</b> — ${money(a.cost, cur)} <span class="res">(${a.timesAvg}× the 30-day average)</span></li>`).join('');
+  } else { $('anoEmpty').style.display = ''; }
+
+  if (d.orphans && d.orphans.length) {
+    $('orphans').innerHTML = d.orphans.map(o =>
+      `<li><b>${esc(o.name)}</b> <span class="res">${esc(o.type)} · rg: ${esc(o.rg)}</span></li>`).join('');
+  } else { $('orpEmpty').style.display = ''; }
 
   const errs = Object.entries(d.errors || {});
   if (errs.length) $('err').textContent = 'Partial data — some queries failed:\n' + errs.map(([k, v]) => `• ${k}: ${v}`).join('\n');

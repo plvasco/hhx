@@ -146,6 +146,18 @@ async function buildDashboard() {
         savings: r.properties.extendedProperties && (r.properties.extendedProperties.annualSavingsAmount || r.properties.extendedProperties.savingsAmount) || null,
       }));
     },
+    // FinOps guide "cut out waste": orphaned resources via Azure Resource Graph
+    orphans: async () => {
+      const q = `resources
+| where (type =~ 'microsoft.compute/disks' and isempty(managedBy))
+   or (type =~ 'microsoft.network/publicipaddresses' and isnull(properties.ipConfiguration) and isnull(properties.natGateway))
+   or (type =~ 'microsoft.network/networkinterfaces' and isnull(properties.virtualMachine) and isnull(properties.privateEndpoint))
+   or (type =~ 'microsoft.web/serverfarms' and toint(properties.numberOfSites) == 0)
+| project name, type, resourceGroup, location
+| limit 50`;
+      const j = await armRetry('POST', `/providers/Microsoft.ResourceGraph/resources?api-version=2022-10-01`, { subscriptions: [SUB], query: q });
+      out.orphans = (j.data || []).map(r => ({ name: r.name, type: r.type.split('/').pop(), rg: r.resourceGroup }));
+    },
   };
 
   // run sequentially with spacing — parallel bursts trip Cost Management rate limits
@@ -155,6 +167,15 @@ async function buildDashboard() {
   }
   if (typeof out.mtd === 'number' && typeof out.forecastRemaining === 'number') {
     out.forecastEom = +(out.mtd + out.forecastRemaining).toFixed(2);
+  }
+  // FinOps guide "real-time monitoring/alerting": flag anomalous daily spikes (z-score > 2)
+  if (out.daily && out.daily.length > 7) {
+    const costs = out.daily.map(d => d.cost);
+    const mean = costs.reduce((a, b) => a + b, 0) / costs.length;
+    const std = Math.sqrt(costs.reduce((s, c) => s + (c - mean) ** 2, 0) / costs.length) || 1;
+    out.anomalies = out.daily
+      .filter(d => (d.cost - mean) / std > 2 && d.cost > 1)
+      .map(d => ({ ...d, timesAvg: +(d.cost / (mean || 1)).toFixed(1) }));
   }
   return out;
 }
