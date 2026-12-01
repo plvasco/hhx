@@ -158,6 +158,15 @@ async function buildDashboard() {
       const j = await armRetry('POST', `/providers/Microsoft.ResourceGraph/resources?api-version=2022-10-01`, { subscriptions: [SUB], query: q });
       out.orphans = (j.data || []).map(r => ({ name: r.name, type: r.type.split('/').pop(), rg: r.resourceGroup }));
     },
+    // FinOps KPI: tag coverage % — prerequisite for cost allocation/chargeback
+    tagCoverage: async () => {
+      const q = `resources
+| extend isTagged = iif(isnotnull(tags) and tostring(tags) !in ('{}', ''), 1, 0)
+| summarize total = count(), tagged = sum(isTagged)`;
+      const j = await armRetry('POST', `/providers/Microsoft.ResourceGraph/resources?api-version=2022-10-01`, { subscriptions: [SUB], query: q });
+      const r = (j.data || [])[0] || { total: 0, tagged: 0 };
+      out.tagCoverage = { total: r.total, tagged: r.tagged, pct: r.total ? +((r.tagged / r.total) * 100).toFixed(1) : null };
+    },
   };
 
   // run sequentially with spacing — parallel bursts trip Cost Management rate limits

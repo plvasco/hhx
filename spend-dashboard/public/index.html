@@ -46,6 +46,7 @@
     <div class="card"><div class="lbl">Month over month</div><div class="val" id="cMom">—</div><div class="sub">forecast vs last month</div></div>
   </div>
   <div class="grid">
+    <div class="panel wide"><h2>📏 FinOps KPIs</h2><div class="cards" style="margin:0" id="kpis"></div></div>
     <div class="panel wide"><h2>Daily spend — last 30 days</h2><canvas id="chDaily"></canvas></div>
     <div class="panel"><h2>Spend by service (30d)</h2><canvas id="chSvc"></canvas></div>
     <div class="panel"><h2>Spend by resource group (30d)</h2><canvas id="chRg"></canvas></div>
@@ -87,8 +88,28 @@ async function load() {
     $('cMom').className = 'val ' + (pct >= 0 ? 'delta-up' : 'delta-down');
   }
 
-  if (d.daily) new Chart($('chDaily'), {
-    type: 'line',
+  // FinOps KPI scorecard
+  const kpi = [];
+  const tc = d.tagCoverage;
+  kpi.push({ lbl: 'Tag coverage', val: tc && tc.pct != null ? tc.pct + '%' : '—',
+    sub: tc ? `${tc.tagged}/${tc.total} resources tagged — target 100% for chargeback` : 'unavailable',
+    bad: tc && tc.pct < 80 });
+  const anomRate = d.daily && d.daily.length ? ((d.anomalies || []).length / d.daily.length) * 100 : null;
+  kpi.push({ lbl: 'Anomaly rate (30d)', val: anomRate != null ? anomRate.toFixed(1) + '%' : '—',
+    sub: `${(d.anomalies || []).length} anomalous day(s) of ${d.daily ? d.daily.length : 0}`, bad: anomRate > 5 });
+  const bud = (d.budgets || [])[0];
+  kpi.push({ lbl: 'Budget utilization', val: bud && bud.spent != null && bud.amount ? ((bud.spent / bud.amount) * 100).toFixed(1) + '%' : '—',
+    sub: bud ? `${bud.name}: ${money(bud.spent, cur)} of ${money(bud.amount, cur)} (${bud.timeGrain})` : 'no budget set',
+    bad: bud && bud.spent / bud.amount > 0.9 });
+  const advSave = (d.advisor || []).reduce((s, a) => s + (+a.savings || 0), 0);
+  kpi.push({ lbl: 'Waste identified', val: `${(d.orphans || []).length} resources`,
+    sub: advSave ? `+ ${money(advSave, cur)}/yr potential Advisor savings` : 'orphans + Advisor savings', bad: (d.orphans || []).length > 0 });
+  kpi.push({ lbl: 'Commitment utilization', val: 'n/a',
+    sub: 'no reservations / savings plans owned — revisit if steady compute spend grows', bad: false });
+  $('kpis').innerHTML = kpi.map(k =>
+    `<div class="card"><div class="lbl">${k.lbl}</div><div class="val" style="font-size:1.25rem;${k.bad ? 'color:var(--warn)' : ''}">${k.val}</div><div class="sub">${k.sub}</div></div>`).join('');
+
+  if (d.daily) new Chart($('chDaily'), {    type: 'line',
     data: { labels: d.daily.map(x => fmtDate(x.date)), datasets: [{
       label: `daily cost (${cur})`, data: d.daily.map(x => x.cost),
       borderColor: '#4da3ff', backgroundColor: 'rgba(77,163,255,.14)', fill: true, tension: .3, pointRadius: 2,
