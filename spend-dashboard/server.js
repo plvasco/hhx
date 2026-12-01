@@ -76,16 +76,23 @@ function costQuery(sub, dataset, timeframe, timePeriod) {
   if (timePeriod) body.timePeriod = timePeriod;
   return armRetry('POST', `/subscriptions/${sub}/providers/Microsoft.CostManagement/query?api-version=2023-11-01`, body);
 }
-// Cost Management throttles aggressively: retry 429s with backoff
+// Cost Management throttles aggressively: retry 429s with generous backoff
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 async function armRetry(method, pathq, body) {
   for (let attempt = 0; ; attempt++) {
     try { return await arm(method, pathq, body); }
     catch (e) {
-      if (!/arm 429/.test(e.message) || attempt >= 4) throw e;
-      await sleep(15000 * (attempt + 1));
+      if (!/arm 429/.test(e.message) || attempt >= 6) throw e;
+      await sleep(Math.min(20000 * (attempt + 1), 60000));
     }
   }
+}
+// serialize dashboard builds — parallel subscription builds share one rate-limit bucket
+let buildQueue = Promise.resolve();
+function enqueueBuild(fn) {
+  const p = buildQueue.then(fn, fn);
+  buildQueue = p.catch(() => {});
+  return p;
 }
 function rowsOf(j) {
   const cols = (j.properties.columns || []).map(c => c.name);
@@ -217,7 +224,7 @@ function dashboard(sub) {
   if (!c) { c = { at: 0, data: null, building: null }; caches.set(sub, c); }
   const fresh = c.data && Date.now() - c.at < CACHE_TTL_MS;
   if (!fresh && !c.building) {
-    c.building = buildDashboard(sub)
+    c.building = enqueueBuild(() => buildDashboard(sub))
       .then(d => {
         // cache partial results briefly so a retry can heal them; full results for the TTL
         const ttl = Object.keys(d.errors).length ? 2 * 60 * 1000 : CACHE_TTL_MS;
