@@ -7,6 +7,7 @@ const http = require('http');
 const https = require('https');
 const fs = require('fs');
 const path = require('path');
+const crypto = require('crypto');
 
 const PORT = process.env.PORT || 8080;
 // Allowlisted subscriptions selectable from the UI dropdown
@@ -211,10 +212,29 @@ async function dashboard(sub) {
   return c.building;
 }
 
+// ---------- basic auth (credentials from app settings, never in code) ----------
+const AUTH_USER = process.env.BASIC_AUTH_USER || '';
+const AUTH_PASS = process.env.BASIC_AUTH_PASS || '';
+function safeEq(a, b) {
+  const ab = Buffer.from(String(a)), bb = Buffer.from(String(b));
+  return ab.length === bb.length && crypto.timingSafeEqual(ab, bb);
+}
+function authorized(req) {
+  if (!AUTH_USER || !AUTH_PASS) return true; // auth disabled when not configured (local dev)
+  const h = req.headers.authorization || '';
+  if (!h.startsWith('Basic ')) return false;
+  const [u, ...p] = Buffer.from(h.slice(6), 'base64').toString().split(':');
+  return safeEq(u, AUTH_USER) && safeEq(p.join(':'), AUTH_PASS);
+}
+
 // ---------- http ----------
 const server = http.createServer(async (req, res) => {
   const url = new URL(req.url, 'http://x');
   try {
+    if (!authorized(req)) {
+      res.writeHead(401, { 'WWW-Authenticate': 'Basic realm="HHX Spend Dashboard", charset="UTF-8"', 'Content-Type': 'text/plain' });
+      return res.end('Authentication required');
+    }
     if (url.pathname === '/api/subscriptions') {
       res.writeHead(200, { 'Content-Type': 'application/json', 'Cache-Control': 'public, max-age=3600' });
       return res.end(JSON.stringify(SUBS));
