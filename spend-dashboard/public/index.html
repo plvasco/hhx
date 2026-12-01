@@ -55,6 +55,7 @@
   <div class="grid">
     <div class="panel wide"><h2>📏 FinOps KPIs</h2><div class="cards" style="margin:0" id="kpis"></div></div>
     <div class="panel wide"><h2>Daily spend — last 30 days</h2><canvas id="chDaily"></canvas></div>
+    <div class="panel wide"><h2>📅 Monthly spend — last 6 months</h2><canvas id="chMonthly"></canvas></div>
     <div class="panel wide"><h2>💎 Top 10 most expensive resources (30d)</h2>
       <table id="topRes"><thead><tr><th>Resource</th><th>Type</th><th>Resource group</th><th style="text-align:right">Cost</th></tr></thead><tbody></tbody></table>
       <div id="topResEmpty" class="empty" style="display:none">No resource-level costs found.</div>
@@ -149,6 +150,24 @@ async function load() {
     }]},
     options: { plugins: { legend: { display: false } }, scales: { y: { beginAtZero: true } } },
   });
+
+  if (d.monthly && d.monthly.length) {
+    const nowMonth = new Date().toISOString().slice(0, 7);
+    const labels = d.monthly.map(m => {
+      const [y, mo] = m.month.split('-');
+      const name = new Date(Date.UTC(+y, +mo - 1, 1)).toLocaleString('en-US', { month: 'short', year: '2-digit', timeZone: 'UTC' });
+      return m.month === nowMonth ? name + ' (partial)' : name;
+    });
+    new Chart($('chMonthly'), {
+      type: 'bar',
+      data: { labels, datasets: [{
+        data: d.monthly.map(m => m.cost),
+        backgroundColor: d.monthly.map(m => m.month === nowMonth ? 'rgba(77,163,255,.35)' : '#4da3ff'),
+        borderRadius: 6,
+      }]},
+      options: { plugins: { legend: { display: false } }, scales: { y: { beginAtZero: true } } },
+    });
+  }
 
   if (d.topResources && d.topResources.length) {
     document.querySelector('#topRes tbody').innerHTML = d.topResources.map(r =>

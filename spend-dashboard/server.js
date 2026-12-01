@@ -112,6 +112,14 @@ async function buildDashboard(sub) {
       out.daily = rowsOf(j).map(r => ({ date: String(r.UsageDate), cost: +(+r.Cost).toFixed(2) }));
       out.currency = out.currency || (rowsOf(j)[0] || {}).Currency || null;
     },
+    // 6-month trend for seasonality visibility
+    monthly: async () => {
+      const from6 = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() - 5, 1));
+      const j = await costQuery(sub, { granularity: 'Monthly', aggregation: AGG }, 'Custom', { from: iso(from6), to: iso(now) });
+      out.monthly = rowsOf(j)
+        .map(r => ({ month: String(r.BillingMonth || r.UsageDate).slice(0, 7), cost: +(+r.Cost).toFixed(2) }))
+        .sort((a, b) => a.month.localeCompare(b.month));
+    },
     byService: async () => {
       const j = await costQuery(sub, { granularity: 'None', aggregation: AGG, grouping: [{ type: 'Dimension', name: 'ServiceName' }] }, 'Custom', win30);
       out.byService = rowsOf(j).map(r => ({ name: r.ServiceName || '(unknown)', cost: +(+r.Cost).toFixed(2) })).sort((a, b) => b.cost - a.cost);
